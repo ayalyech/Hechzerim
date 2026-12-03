@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>כוח לעובדים - החזרים</title>
+<meta name="theme-color" content="#1F4E78">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="החזרים">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<style>
+  :root {
+    --navy: #1F4E78; --navy-light: #DDEBF7; --bg: #F5F7FA; --card: #fff; --line: #dde3ea;
+    --text: #1b1b1b; --muted: #6b7280; --danger: #C62828; --ok: #2E7D32;
+    --safe-top: env(safe-area-inset-top); --safe-bottom: env(safe-area-inset-bottom);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-size: 16px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .bar { position: sticky; top: 0; z-index: 5; background: var(--navy); color: #fff; padding: calc(var(--safe-top) + 10px) 12px 10px; display: flex; align-items: center; gap: 8px; }
+  .bar h1 { flex: 1; font-size: 19px; margin: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn { background: none; border: 0; color: inherit; width: 40px; height: 40px; border-radius: 20px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .icon-btn:active { background: rgba(255,255,255,.15); }
+  .icon-btn svg { width: 24px; height: 24px; fill: currentColor; }
+  main { padding: 12px 12px calc(110px + var(--safe-bottom)); max-width: 640px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 8px; }
+  .summary { background: var(--navy-light); border: 0; }
+  .summary .big { font-size: 28px; font-weight: 700; margin: 4px 0; }
+  .small { font-size: 13px; } .muted { color: var(--muted); } .err { color: var(--danger); } .accent { color: var(--navy); }
+  .banner { background: #FFF3E0; color: #7a3d00; border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-bottom: 8px; line-height: 1.45; }
+  .banner b { color: #5a2c00; }
+  .search { width: 100%; padding: 10px 12px; border: 1px solid #b8c2cc; border-radius: 10px; background: #fff; margin-bottom: 8px; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 4px; scrollbar-width: none; }
+  .chip { flex: none; border: 1px solid #b8c2cc; background: #fff; border-radius: 16px; padding: 5px 12px; font-size: 14px; white-space: nowrap; cursor: pointer; }
+  .chip.on { background: var(--navy-light); border-color: var(--navy); color: #0B2540; font-weight: 600; }
+  .group { display: flex; align-items: baseline; padding: 10px 4px 6px; }
+  .group h2 { flex: 1; margin: 0; font-size: 17px; }
+  .row { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+  .thumb { width: 56px; height: 56px; flex: none; border-radius: 9px; background: #e8edf3; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 11px; text-align: center; color: var(--muted); line-height: 1.2; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .thumb.pdf { color: var(--danger); font-weight: 700; font-size: 14px; }
+  .grow { flex: 1; min-width: 0; }
+  .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .amount { text-align: left; font-weight: 700; font-size: 16px; white-space: nowrap; }
+  .status { display: inline-block; font-size: 12px; padding: 1px 9px; border-radius: 10px; margin-top: 4px; }
+  .st-PENDING { background: #FFF3E0; color: #E65100; } .st-SUBMITTED { background: #E3F2FD; color: #1565C0; }
+  .st-APPROVED { background: #EDE7F6; color: #5E35B1; } .st-PAID { background: #E8F5E9; color: var(--ok); }
+  .fab { position: fixed; left: 16px; bottom: calc(18px + var(--safe-bottom)); background: var(--navy); color: #fff; border: 0; border-radius: 18px; padding: 15px 20px; font-size: 16px; font-weight: 600; box-shadow: 0 3px 10px rgba(0,0,0,.25); cursor: pointer; z-index: 6; }
+  .empty { text-align: center; color: var(--muted); padding: 48px 12px; line-height: 1.6; }
+  /* form */
+  .seg { display: flex; background: #e6ebf1; border-radius: 12px; padding: 3px; margin-bottom: 12px; }
+  .seg button { flex: 1; border: 0; background: none; padding: 9px; border-radius: 10px; font-weight: 600; cursor: pointer; }
+  .seg button.on { background: #fff; color: var(--navy); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  label.f { display: block; margin-bottom: 11px; }
+  label.f > span { display: block; font-size: 13px; color: var(--navy); margin: 0 2px 4px; font-weight: 600; }
+  label.f input, label.f select, label.f textarea { width: 100%; padding: 11px 12px; border: 1px solid #b8c2cc; border-radius: 10px; background: #fff; min-height: 46px; }
+  label.f textarea { min-height: 64px; resize: vertical; }
+  input[type=date] { -webkit-appearance: none; appearance: none; text-align: right; }
+  .hint { font-size: 12px; color: var(--muted); margin: 3px 2px 0; }
+  .pair { display: flex; gap: 8px; } .pair > * { flex: 1; min-width: 0; }
+  .section { font-weight: 700; color: var(--navy); margin: 16px 2px 8px; font-size: 15px; }
+  .btn { border: 1px solid var(--navy); background: #fff; color: var(--navy); border-radius: 22px; padding: 10px 16px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; }
+  .btn.primary { background: var(--navy); color: #fff; }
+  .btn.danger { border-color: var(--danger); color: var(--danger); }
+  .btn.text { border: 0; background: none; padding: 8px 6px; }
+  .btn[disabled] { opacity: .5; }
+  .btns { display: flex; gap: 8px; } .btns > .btn { flex: 1; }
+  .preview { width: 100%; height: 210px; border-radius: 10px; background: #e8edf3; display: flex; align-items: center; justify-content: center; overflow: hidden; margin: 8px 0; color: var(--muted); }
+  .preview img { width: 100%; height: 100%; object-fit: contain; background: #222; }
+  .preview.small-h { height: 70px; }
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 10px 12px calc(10px + var(--safe-bottom)); z-index: 6; }
+  .savebar .inner { max-width: 640px; margin: 0 auto; }
+  .savebar .btn { width: 100%; padding: 13px; font-size: 17px; }
+  .calc { background: var(--navy-light); border-radius: 10px; padding: 8px 12px; font-size: 14px; color: #0B2540; margin: -4px 0 12px; }
+  .bchips { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 12px; }
+  /* dialogs */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: #fff; width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + var(--safe-bottom)); -webkit-overflow-scrolling: touch; }
+  .sheet h3 { margin: 0 0 12px; font-size: 19px; }
+  .opt { display: flex; align-items: center; gap: 10px; padding: 7px 2px; cursor: pointer; }
+  .opt input { width: 20px; height: 20px; accent-color: var(--navy); flex: none; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+  .toast { position: fixed; bottom: calc(90px + var(--safe-bottom)); left: 50%; transform: translateX(-50%); background: #323232; color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 40; font-size: 14px; max-width: 90vw; text-align: center; }
+  .spinner { width: 22px; height: 22px; border: 3px solid var(--navy-light); border-top-color: var(--navy); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<input type="file" id="pickCamera" accept="image/*" capture="environment" class="hidden">
+<input type="file" id="pickFile" accept="image/*,application/pdf" class="hidden">
+<input type="file" id="pickBackup" accept=".zip,application/zip" class="hidden">
+<script src="jszip.min.js"></script>
+<script src="filler.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
