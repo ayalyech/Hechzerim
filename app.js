@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const K = window.Kabalot;
-  const APP_VERSION = '1.2';
+  const APP_VERSION = '1.3';
   const $app = document.getElementById('app');
 
   // ================================================================ storage (IndexedDB)
@@ -442,20 +442,35 @@
 
     if (res) {
       const size = res.mailFiles.reduce((t, f) => t + f.size, 0) / 1048576;
-      const hasShare = typeof navigator.share === 'function';
+      const canAll = canShareFiles(res.mailFiles);
+      const canZip = res.attachments.length && canShareFiles([res.file]);
+      const direct = canAll || canZip;
       const mailto = 'mailto:?subject=' + encodeURIComponent(res.subject) + '&body=' + encodeURIComponent(res.body);
+      const ua = navigator.userAgent;
+      const tip = /iPhone|iPad/.test(ua)
+        ? 'לצירוף אוטומטי פתחו את האפליקציה מ-Safari.'
+        : /Android/.test(ua) ? 'לצירוף אוטומטי של כל הקבצים באנדרואיד – השתמשו באפליקציית האנדרואיד (קובץ ה-APK).' : '';
       const fileRow = (f, key) => `<a class="btn text" style="justify-content:flex-start;padding:4px 2px" href="${fileLink(res, f, key)}" download="${esc(f.name)}"${key === 'main' ? ' data-act="downloaded"' : ''}><bdi>${esc(f.name)}</bdi></a>`;
+      const nFiles = res.attachments.length ? res.mailFiles.length : 1;
+      const manual = `
+          <div class="banner">
+            ${direct ? 'שליחת הקבצים דרך חלון השיתוף לא הצליחה. אפשר לשלוח בשני שלבים:' : '<b>הדפדפן הזה לא יודע לצרף קבצים למייל אוטומטית.</b> שולחים בשני שלבים:'}
+            <div style="margin-top:8px"><b>1.</b> מורידים את הקבצים לטלפון:</div>
+            <button class="btn ${res.downloaded ? '' : 'primary'}" data-act="downloadAll" style="width:100%;margin-top:6px">⬇︎ הורדת ${nFiles > 1 ? 'כל ' + nFiles + ' הקבצים' : 'הקובץ'}${res.downloaded ? ' ✓' : ''}</button>
+            <div style="margin-top:10px"><b>2.</b> פותחים מייל עם נושא וטקסט מוכנים, ומצרפים את הקבצים מתיקיית "הורדות" (סמל 📎 באפליקציית המייל):</div>
+            <a class="btn ${res.downloaded ? 'primary' : ''}" href="${mailto}" style="width:100%;margin-top:6px">✉︎ פתיחת מייל חדש</a>
+            ${tip ? `<div class="small" style="margin-top:8px">${tip}</div>` : ''}
+            ${res.diag ? `<div class="small muted" style="margin-top:6px;direction:ltr;text-align:left">${esc(res.diag)}</div>` : ''}
+          </div>`;
       return `<div class="sheet"><h3>הטופס מוכן</h3>
         <p class="small">${selected.length} רשומות · החזר משוער ${money(est.total)}<br>
-          למייל יצורפו ${res.mailFiles.length} קבצים (${size.toFixed(1)} MB)${res.attachments.length ? ': קובץ ZIP, הטופס וכל חשבונית בנפרד' : ''}.</p>
+          למייל: ${nFiles} קבצים (${size.toFixed(1)} MB)${res.attachments.length ? ' – קובץ ZIP, הטופס וכל חשבונית בנפרד' : ''}.</p>
         ${size > 20 ? '<div class="banner">הקבצים גדולים מ-20 MB, וחלק משרתי המייל לא יקבלו אותם. אפשר לשלוח רק את ה-ZIP, או לפצל את ההגשה.</div>' : ''}
         <div class="btns" style="flex-direction:column">
-          ${hasShare ? `<button class="btn primary" data-act="doMail">✉︎ שליחה במייל${res.attachments.length ? ' (ZIP + קבצים נפרדים)' : ''}</button>` : ''}
-          ${hasShare && res.attachments.length ? '<button class="btn" data-act="doShare">שליחת קובץ ה-ZIP בלבד</button>' : ''}
-          ${res.shareFailed || !hasShare ? `<div class="banner">${hasShare ? 'שליחת הקבצים דרך חלון השיתוף לא הצליחה.' : 'הדפדפן הזה לא תומך בשליחת קבצים.'}
-              אפשר לפתוח מייל עם הנושא והטקסט, ולצרף אליו את הקבצים שהורדתם (ב"קבצים" ← "הורדות").
-              <a class="btn" href="${mailto}" style="margin-top:8px;width:100%">פתיחת מייל חדש</a>
-              <div class="small muted" style="margin-top:6px;direction:ltr;text-align:left">${esc(res.diag || shareDiag(res))}</div></div>` : ''}
+          ${direct && !res.shareFailed ? `<button class="btn primary" data-act="doMail">✉︎ שליחה במייל${canAll && res.attachments.length ? ' (ZIP + קבצים נפרדים)' : ''}</button>
+            ${!canAll ? '<div class="small muted">הדפדפן מאפשר לצרף אוטומטית רק את קובץ ה-ZIP. לקבצים הנפרדים – הורידו אותם מהרשימה למטה.</div>' : ''}
+            ${canAll && res.attachments.length ? '<button class="btn" data-act="doShare">שליחת קובץ ה-ZIP בלבד</button>' : ''}` : ''}
+          ${!direct || res.shareFailed ? manual : ''}
         </div>
         <hr><b class="small">הורדה</b>
         <div style="display:flex;flex-direction:column">
@@ -491,6 +506,24 @@
         <button class="btn primary" data-act="runExport" ${o.busy ? 'disabled' : ''}>${o.busy ? '<span class="spinner"></span>' : 'הכנת הטופס'}</button>
       </div>
     </div>`;
+  }
+
+  /** האם הדפדפן יודע לצרף את הקבצים האלה לשיתוף (פיירפוקס לאנדרואיד – לא; כרום לאנדרואיד – לא ל-ZIP/אקסל). */
+  function canShareFiles(files) {
+    if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
+    try { return navigator.canShare({ files }); } catch (e) { return false; }
+  }
+
+  function downloadAll(res) {
+    const list = res.attachments.length ? [res.file, res.xlsxFile].concat(res.attachments) : [res.file];
+    list.forEach((f, i) => setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = fileLink(res, f, f === res.file ? 'main' : 'dl' + i);
+      a.download = f.name;
+      document.body.appendChild(a); a.click(); a.remove();
+    }, i * 700));
+    res.downloaded = true;
+    setTimeout(() => { afterExported(); render(); }, list.length * 700 + 200);
   }
 
   function shareDiag(res, err) {
@@ -761,6 +794,7 @@
       case 'exMark': state.exportOpts.markSubmitted = el.checked; break;
       case 'runExport': await runExport(); break;
       case 'downloaded': setTimeout(afterExported, 500); break;
+      case 'downloadAll': downloadAll(state.exportResult); render(); break;
       case 'doMail':
       case 'doShare': {
         const res = state.exportResult;
@@ -771,9 +805,9 @@
           { files: all },
         ];
         if (all.length > 1) attempts.push({ files: [res.file], title: res.subject, text: res.body }, { files: [res.file] });
-        // קודם הצורות ש-canShare מאשר; אם אף אחת לא מאושרת – ננסה בכל זאת (canShare לא תמיד מדויק)
-        const ok = (d) => { try { return !navigator.canShare || navigator.canShare(d); } catch (e) { return false; } };
-        const ordered = attempts.filter(ok).concat(attempts.filter((d) => !ok(d)));
+        // רק צורות שהדפדפן מאשר שהוא יודע לצרף בהן קבצים (אחרת – למשל בפיירפוקס – הקבצים נעלמים בשקט)
+        const ordered = attempts.filter((d) => canShareFiles(d.files));
+        if (!ordered.length) { res.shareFailed = true; res.diag = shareDiag(res); render(); break; }
         let lastErr = null;
         for (const data of ordered) {
           try {
