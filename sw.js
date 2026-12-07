@@ -1,5 +1,5 @@
 /* מטמון לעבודה גם בלי אינטרנט. כשמעדכנים קבצים – להעלות את מספר הגרסה. */
-const CACHE = 'kabalot-v2';
+const CACHE = 'kabalot-v3';
 const FILES = ['./', 'index.html', 'app.js', 'filler.js', 'jszip.min.js', 'form_template.xlsx', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

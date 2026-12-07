@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const K = window.Kabalot;
-  const APP_VERSION = '1.1';
+  const APP_VERSION = '1.2';
   const $app = document.getElementById('app');
 
   // ================================================================ storage (IndexedDB)
@@ -442,17 +442,20 @@
 
     if (res) {
       const size = res.mailFiles.reduce((t, f) => t + f.size, 0) / 1048576;
-      const canMail = navigator.canShare && navigator.canShare({ files: res.mailFiles });
-      const canZip = navigator.canShare && navigator.canShare({ files: [res.file] });
+      const hasShare = typeof navigator.share === 'function';
+      const mailto = 'mailto:?subject=' + encodeURIComponent(res.subject) + '&body=' + encodeURIComponent(res.body);
       const fileRow = (f, key) => `<a class="btn text" style="justify-content:flex-start;padding:4px 2px" href="${fileLink(res, f, key)}" download="${esc(f.name)}"${key === 'main' ? ' data-act="downloaded"' : ''}><bdi>${esc(f.name)}</bdi></a>`;
       return `<div class="sheet"><h3>הטופס מוכן</h3>
         <p class="small">${selected.length} רשומות · החזר משוער ${money(est.total)}<br>
           למייל יצורפו ${res.mailFiles.length} קבצים (${size.toFixed(1)} MB)${res.attachments.length ? ': קובץ ZIP, הטופס וכל חשבונית בנפרד' : ''}.</p>
         ${size > 20 ? '<div class="banner">הקבצים גדולים מ-20 MB, וחלק משרתי המייל לא יקבלו אותם. אפשר לשלוח רק את ה-ZIP, או לפצל את ההגשה.</div>' : ''}
         <div class="btns" style="flex-direction:column">
-          ${canMail ? '<button class="btn primary" data-act="doMail">✉︎ שליחה במייל (ZIP + קבצים נפרדים)</button>' : ''}
-          ${res.attachments.length && canZip ? '<button class="btn" data-act="doShare">שליחת קובץ ה-ZIP בלבד</button>' : ''}
-          ${!canMail ? '<div class="small muted">הדפדפן הזה לא תומך בשיתוף קבצים. הורידו את הקבצים וצרפו אותם למייל ידנית.</div>' : ''}
+          ${hasShare ? `<button class="btn primary" data-act="doMail">✉︎ שליחה במייל${res.attachments.length ? ' (ZIP + קבצים נפרדים)' : ''}</button>` : ''}
+          ${hasShare && res.attachments.length ? '<button class="btn" data-act="doShare">שליחת קובץ ה-ZIP בלבד</button>' : ''}
+          ${res.shareFailed || !hasShare ? `<div class="banner">${hasShare ? 'שליחת הקבצים דרך חלון השיתוף לא הצליחה.' : 'הדפדפן הזה לא תומך בשליחת קבצים.'}
+              אפשר לפתוח מייל עם הנושא והטקסט, ולצרף אליו את הקבצים שהורדתם (ב"קבצים" ← "הורדות").
+              <a class="btn" href="${mailto}" style="margin-top:8px;width:100%">פתיחת מייל חדש</a>
+              <div class="small muted" style="margin-top:6px;direction:ltr;text-align:left">${esc(res.diag || shareDiag(res))}</div></div>` : ''}
         </div>
         <hr><b class="small">הורדה</b>
         <div style="display:flex;flex-direction:column">
@@ -488,6 +491,17 @@
         <button class="btn primary" data-act="runExport" ${o.busy ? 'disabled' : ''}>${o.busy ? '<span class="spinner"></span>' : 'הכנת הטופס'}</button>
       </div>
     </div>`;
+  }
+
+  function shareDiag(res, err) {
+    const cs = (files) => { try { return navigator.canShare ? String(navigator.canShare({ files })) : 'n/a'; } catch (e) { return 'err'; } };
+    return [
+      'share:' + (typeof navigator.share), 'canShare:' + (typeof navigator.canShare),
+      'all:' + cs(res.mailFiles), 'zip:' + cs([res.file]), 'xlsx:' + cs([res.xlsxFile]),
+      res.attachments[0] ? 'att:' + cs([res.attachments[0]]) : '',
+      'standalone:' + isStandalone(), err ? 'error:' + (err.name || '') + ' ' + (err.message || '') : '',
+      navigator.userAgent.replace(/^Mozilla\/5.0 /, ''),
+    ].filter(Boolean).join(' | ');
   }
 
   function fileLink(res, f, key) {
@@ -750,12 +764,33 @@
       case 'doMail':
       case 'doShare': {
         const res = state.exportResult;
-        const files = act === 'doMail' ? res.mailFiles : [res.file];
-        try {
-          await navigator.share({ files, title: res.subject, text: res.body });
-          await afterExported();
-        } catch (e) {
-          if (e && e.name !== 'AbortError') toast('השיתוף נכשל – נסו להוריד את הקבצים');
+        const all = act === 'doMail' ? res.mailFiles : [res.file];
+        // ננסה כמה צורות שליחה: Safari דוחה לפעמים שילוב מסוים של קבצים/טקסט
+        const attempts = [
+          { files: all, title: res.subject, text: res.body },
+          { files: all },
+        ];
+        if (all.length > 1) attempts.push({ files: [res.file], title: res.subject, text: res.body }, { files: [res.file] });
+        // קודם הצורות ש-canShare מאשר; אם אף אחת לא מאושרת – ננסה בכל זאת (canShare לא תמיד מדויק)
+        const ok = (d) => { try { return !navigator.canShare || navigator.canShare(d); } catch (e) { return false; } };
+        const ordered = attempts.filter(ok).concat(attempts.filter((d) => !ok(d)));
+        let lastErr = null;
+        for (const data of ordered) {
+          try {
+            await navigator.share(data);
+            if (data.files.length < all.length) toast('נשלח רק קובץ ה-ZIP (הטלפון לא אפשר לשלוח את כל הקבצים בנפרד)', 4000);
+            lastErr = null;
+            await afterExported();
+            break;
+          } catch (e) {
+            lastErr = e;
+            if (e && e.name === 'AbortError') break; // המשתמש סגר את חלון השיתוף
+          }
+        }
+        if (lastErr && lastErr.name !== 'AbortError') {
+          res.shareFailed = true;
+          res.diag = shareDiag(res, lastErr);
+          render();
         }
         break;
       }
