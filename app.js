@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const K = window.Kabalot;
-  const APP_VERSION = '1.0';
+  const APP_VERSION = '1.1';
   const $app = document.getElementById('app');
 
   // ================================================================ storage (IndexedDB)
@@ -441,13 +441,26 @@
     const ep = Object.keys(earlierPending).sort().reverse();
 
     if (res) {
+      const size = res.mailFiles.reduce((t, f) => t + f.size, 0) / 1048576;
+      const canMail = navigator.canShare && navigator.canShare({ files: res.mailFiles });
+      const canZip = navigator.canShare && navigator.canShare({ files: [res.file] });
+      const fileRow = (f, key) => `<a class="btn text" style="justify-content:flex-start;padding:4px 2px" href="${fileLink(res, f, key)}" download="${esc(f.name)}"${key === 'main' ? ' data-act="downloaded"' : ''}><bdi>${esc(f.name)}</bdi></a>`;
       return `<div class="sheet"><h3>הטופס מוכן</h3>
-        <p class="small">${esc(res.file.name)}<br>${selected.length} רשומות · החזר משוער ${money(est.total)}</p>
+        <p class="small">${selected.length} רשומות · החזר משוער ${money(est.total)}<br>
+          למייל יצורפו ${res.mailFiles.length} קבצים (${size.toFixed(1)} MB)${res.attachments.length ? ': קובץ ZIP, הטופס וכל חשבונית בנפרד' : ''}.</p>
+        ${size > 20 ? '<div class="banner">הקבצים גדולים מ-20 MB, וחלק משרתי המייל לא יקבלו אותם. אפשר לשלוח רק את ה-ZIP, או לפצל את ההגשה.</div>' : ''}
         <div class="btns" style="flex-direction:column">
-          ${navigator.canShare && navigator.canShare({ files: [res.file] }) ? '<button class="btn primary" data-act="doShare">שיתוף (מייל, וואטסאפ, שמירה בקבצים…)</button>' : ''}
-          <a class="btn" href="${res.url}" download="${esc(res.file.name)}" data-act="downloaded">הורדה</a>
-          <button class="btn text" data-act="closeDialog">סגירה</button>
-        </div></div>`;
+          ${canMail ? '<button class="btn primary" data-act="doMail">✉︎ שליחה במייל (ZIP + קבצים נפרדים)</button>' : ''}
+          ${res.attachments.length && canZip ? '<button class="btn" data-act="doShare">שליחת קובץ ה-ZIP בלבד</button>' : ''}
+          ${!canMail ? '<div class="small muted">הדפדפן הזה לא תומך בשיתוף קבצים. הורידו את הקבצים וצרפו אותם למייל ידנית.</div>' : ''}
+        </div>
+        <hr><b class="small">הורדה</b>
+        <div style="display:flex;flex-direction:column">
+          ${fileRow(res.file, 'main')}
+          ${res.attachments.length ? fileRow(res.xlsxFile, 'xlsx') + res.attachments.map((a, i) => fileRow(a, 'a' + i)).join('') : ''}
+        </div>
+        <button class="btn text" data-act="closeDialog" style="width:100%;margin-top:8px">סגירה</button>
+      </div>`;
     }
     return `<div class="sheet">
       <h3>מילוי טופס ההחזרים</h3>
@@ -460,7 +473,7 @@
       ${ep.length ? `<hr><b>לצרף רשומות מחודשים קודמים שטרם הוגשו</b>
         ${ep.map((m) => `<label class="opt"><input type="checkbox" data-act="exEarlier" data-v="${m}" ${o.earlier.includes(m) ? 'checked' : ''}>${monthLabel(m)} – ${earlierPending[m].length} רשומות (${money(earlierPending[m].reduce((s, r) => s + K.refund(r), 0))})</label>`).join('')}` : ''}
       <hr>
-      <label class="opt"><input type="checkbox" data-act="exFiles" ${o.withFiles ? 'checked' : ''}>לצרף את החשבוניות (קובץ ZIP; כל חשבונית נקראת לפי קוד השורה שלה בטופס ותאריך – נ = נסיעות, ה = הוצאות)</label>
+      <label class="opt"><input type="checkbox" data-act="exFiles" ${o.withFiles ? 'checked' : ''}>לצרף את החשבוניות – בקובץ ZIP וגם כל חשבונית כקובץ נפרד (כל חשבונית נקראת לפי קוד השורה שלה בטופס ותאריך: נ = נסיעות, ה = הוצאות)</label>
       <label class="opt"><input type="checkbox" data-act="exMark" ${o.markSubmitted ? 'checked' : ''}>לסמן את הרשומות כ"הוגש" לאחר הייצוא</label>
       <hr>
       <b>${travelN} נסיעות · ${selected.length - travelN} הוצאות</b>
@@ -475,6 +488,12 @@
         <button class="btn primary" data-act="runExport" ${o.busy ? 'disabled' : ''}>${o.busy ? '<span class="spinner"></span>' : 'הכנת הטופס'}</button>
       </div>
     </div>`;
+  }
+
+  function fileLink(res, f, key) {
+    if (key === 'main') return res.url;
+    if (!res.urls[key]) res.urls[key] = URL.createObjectURL(f);
+    return res.urls[key];
   }
 
   let templateCache = null;
@@ -498,22 +517,38 @@
       const { data, rows } = await K.fillForm(window.JSZip, await template(), header, selected, 'blob');
       const safeName = (state.settings.name || '').replace(/[\\/:*?"<>|]/g, '').trim();
       const base = `טופס החזרים ${String(m).padStart(2, '0')}-${y}${safeName ? ' - ' + safeName : ''}`;
-      let file;
-      if (!o.withFiles) {
-        file = new File([data], base + '.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      } else {
-        const zip = new window.JSZip();
-        zip.file(base + '.xlsx', data);
+      const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const xlsxFile = new File([data], base + '.xlsx', { type: XLSX_MIME });
+      const attachments = [];
+      if (o.withFiles) {
         for (const r of selected) {
           if (!r.fileId || !rows[r.id]) continue;
           const f = await getOne('files', r.fileId);
           if (!f) continue;
-          zip.file('חשבוניות/' + K.attachmentName(rows[r.id].sheet, rows[r.id].row, r.date, f.ext || r.fileExt), f.blob);
+          const name = K.attachmentName(rows[r.id].sheet, rows[r.id].row, r.date, f.ext || r.fileExt);
+          attachments.push(new File([f.blob], name, { type: f.mime || 'application/octet-stream' }));
         }
+      }
+      let file = xlsxFile;
+      if (o.withFiles) {
+        const zip = new window.JSZip();
+        zip.file(xlsxFile.name, xlsxFile);
+        attachments.forEach((a) => zip.file('חשבוניות/' + a.name, a));
         const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' });
         file = new File([blob], base + '.zip', { type: 'application/zip' });
       }
-      state.exportResult = { file, url: URL.createObjectURL(file), ids: selected.map((r) => r.id) };
+      // למייל: ה-ZIP + הטופס + כל חשבונית בפורמט המקורי שלה (תמונה / PDF)
+      const mailFiles = o.withFiles ? [file, xlsxFile].concat(attachments) : [xlsxFile];
+      const monthName = K.HEBREW_MONTHS[m - 1] + ' ' + y;
+      state.exportResult = {
+        file, xlsxFile, attachments, mailFiles,
+        subject: `טופס בקשה להחזרים – ${monthName}${safeName ? ' – ' + safeName : ''}`,
+        body: `שלום,\n\nמצורף טופס בקשה להחזרים לחודש ${monthName}` +
+          (o.withFiles ? `, יחד עם ${attachments.length} חשבוניות (בנפרד וגם בקובץ ZIP).\nכל חשבונית נקראת לפי השורה שלה בטופס: נ = החזרי נסיעות, ה = החזרי הוצאות.` : '.') +
+          `\n\nתודה,\n${state.settings.name || ''}`,
+        url: URL.createObjectURL(file), urls: {}, ids: selected.map((r) => r.id),
+      };
+
     } catch (e) {
       o.error = e.tooMany ? e.message + ' סננו לפי סטטוס או פצלו להגשות נפרדות.' : 'שגיאה ביצירת הטופס: ' + (e.message || e);
     }
@@ -658,7 +693,7 @@
   }
 
   function closeDialog() {
-    if (state.exportResult) { URL.revokeObjectURL(state.exportResult.url); state.exportResult = null; }
+    if (state.exportResult) { URL.revokeObjectURL(state.exportResult.url); Object.values(state.exportResult.urls || {}).forEach((u) => URL.revokeObjectURL(u)); state.exportResult = null; }
     if (state.backupFile) { URL.revokeObjectURL(state.backupFile.url); state.backupFile = null; }
     state.dialog = null;
     state.restoreData = null;
@@ -711,17 +746,19 @@
       case 'exFiles': state.exportOpts.withFiles = el.checked; break;
       case 'exMark': state.exportOpts.markSubmitted = el.checked; break;
       case 'runExport': await runExport(); break;
+      case 'downloaded': setTimeout(afterExported, 500); break;
+      case 'doMail':
       case 'doShare': {
         const res = state.exportResult;
+        const files = act === 'doMail' ? res.mailFiles : [res.file];
         try {
-          await navigator.share({ files: [res.file], title: res.file.name });
+          await navigator.share({ files, title: res.subject, text: res.body });
           await afterExported();
         } catch (e) {
-          if (e && e.name !== 'AbortError') toast('השיתוף נכשל – נסו "הורדה"');
+          if (e && e.name !== 'AbortError') toast('השיתוף נכשל – נסו להוריד את הקבצים');
         }
         break;
       }
-      case 'downloaded': setTimeout(afterExported, 500); break;
       case 'saveSettings': {
         const p = parseAmount(document.getElementById('setPct').value.replace('%', ''));
         if (p == null || p <= 0 || p > 100) { document.getElementById('setErr').textContent = 'יש להזין אחוז משרה בין 1 ל-100'; break; }
